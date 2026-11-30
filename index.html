@@ -4,6 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gestiones Administrativas - MINEDUCYT BCIE</title>
+    <!-- App web instalable (PWA) -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="theme-color" content="#1a3a52">
+    <meta name="description" content="Gestiones Administrativas MINEDUCYT BCIE: memorándums, FOSEP, transporte y usuarios.">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Gestiones BCIE">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -365,7 +375,7 @@
                 <label><i class="fas fa-lock"></i> Clave (4 dígitos)</label>
                 <input type="password" id="loginClave" placeholder="Ej: 1234" maxlength="4">
             </div>
-            <button class="btn btn-primary" onclick="doLogin()"><i class="fas fa-sign-in-alt"></i> Ingresar</button>
+            <button class="btn btn-primary" id="btnIngresar" onclick="doLogin()"><i class="fas fa-sign-in-alt"></i> Ingresar</button>
             <div id="loginMsg" class="msg-error"></div>
             <div style="text-align:center;margin-top:12px;">
                 <button onclick="mostrarRecuperacion()" style="background:none;border:none;color:var(--accent);font-size:13px;cursor:pointer;text-decoration:underline;">
@@ -1283,9 +1293,9 @@
 // ===================================================
 const API_URL = 'https://script.google.com/macros/s/AKfycbyCuYuNh_sB3JpO7cFkLtBmfaq9LR6BxvUIC86d4X3cIpFATDenPzgVFg88oyGpyjQe/exec';
 
+// Solo para el buscador de nombres del login. La clave se valida en el Apps Script.
 const PROGRAMADOR = {
     nombre: 'Martin Quintanilla',
-    clave:  '2468',
     cargo:  'Programador',
     rol:    'programador'
 };
@@ -1303,6 +1313,23 @@ let contMemFosep        = 0;
 let contTrans           = 0;
 
 // ===================================================
+// IMPRESIÓN: ventana emergente, o marco oculto si el
+// sistema no permite ventanas (app instalada en iPhone/Android)
+// ===================================================
+function abrirVentanaImpresion(opciones) {
+    var v = window.open('', '_blank', opciones);
+    if (v) return v;
+    var previo = document.getElementById('marcoImpresion');
+    if (previo) previo.remove();
+    var marco = document.createElement('iframe');
+    marco.id = 'marcoImpresion';
+    marco.setAttribute('aria-hidden', 'true');
+    marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(marco);
+    return marco.contentWindow;
+}
+
+// ===================================================
 // API
 // ===================================================
 var ULTIMO_ERROR_API = null;
@@ -1311,6 +1338,7 @@ function apiCall(action, data, intento) {
     data   = data || {};
     intento = intento || 1;
     var payload = Object.assign({ action: action }, data);
+    if (usuarioActual && usuarioActual.token && !payload.token) payload.token = usuarioActual.token;
     var params  = 'data=' + encodeURIComponent(JSON.stringify(payload));
     var url     = API_URL + '?' + params;
 
@@ -1348,11 +1376,19 @@ function apiCall(action, data, intento) {
                 }
                 return;
             }
+            var json;
             try {
-                resolve(JSON.parse(txt));
+                json = JSON.parse(txt);
             } catch(e) {
                 fallar(new Error('Respuesta inválida del servidor'));
+                return;
             }
+            if (json && json.codigo === 'SESION') {
+                sesionVencida(json.error);
+                reject(new Error(json.error || 'Sesión vencida'));
+                return;
+            }
+            resolve(json);
         };
         xhr.onerror   = function() { fallar(new Error('Sin conexión con el servidor (posible bloqueo CORS o URL de despliegue inválida)')); };
         xhr.ontimeout = function() { fallar(new Error('Tiempo de espera agotado')); };
@@ -1381,8 +1417,13 @@ window.onload = function() {
     try {
         var sesionGuardada = sessionStorage.getItem('sesionUsuario');
         if (sesionGuardada) {
-            usuarioActual = JSON.parse(sesionGuardada);
-            abrirSistema();
+            var s = JSON.parse(sesionGuardada);
+            if (s && s.token) {
+                usuarioActual = s;
+                abrirSistema();
+            } else {
+                sessionStorage.removeItem('sesionUsuario');
+            }
         }
     } catch(e) {
         sessionStorage.removeItem('sesionUsuario');
@@ -1570,7 +1611,8 @@ function estadoLogin(texto, tipo) {
 // Guarda la última lista que sí cargó, para que el sistema
 // siga permitiendo el ingreso aunque la API esté caída.
 // ---------------------------------------------------
-var CACHE_KEY = 'sgadi_usuarios_cache';
+var CACHE_KEY = 'sgadi_usuarios_cache_v2';
+try { localStorage.removeItem('sgadi_usuarios_cache'); } catch(e) {}   // versión vieja: guardaba claves
 
 function guardarCacheUsuarios(lista) {
     try {
@@ -1678,39 +1720,40 @@ function doLogin() {
         return;
     }
 
-    // Programador
-    if (acNormalizar(nombre) === acNormalizar(PROGRAMADOR.nombre) && normClave(clave) === normClave(PROGRAMADOR.clave)) {
-        usuarioActual = PROGRAMADOR;
-        sessionStorage.setItem('sesionUsuario', JSON.stringify(PROGRAMADOR));
-        abrirSistema();
-        return;
-    }
-
-    // Usuarios del Sheet
-    // Google Sheets devuelve la clave como NÚMERO (1234) y aquí llega como TEXTO ("1234"),
-    // por eso se normalizan ambos lados antes de comparar.
-    var u = null, existeNombre = false;
-    for (var i = 0; i < usuariosRegistrados.length; i++) {
+    // Aviso rápido si el nombre no existe (la lista ya no trae claves)
+    var existeNombre = acNormalizar(nombre) === acNormalizar(PROGRAMADOR.nombre);
+    for (var i = 0; !existeNombre && i < usuariosRegistrados.length; i++) {
         var uReg = usuariosRegistrados[i];
-        if (!uReg || !uReg.nombre) continue;
-        if (acNormalizar(uReg.nombre) !== acNormalizar(nombre)) continue;
-        existeNombre = true;
-        if (normClave(uReg.clave) === normClave(clave)) { u = uReg; break; }
+        if (uReg && uReg.nombre && acNormalizar(uReg.nombre) === acNormalizar(nombre)) existeNombre = true;
     }
-
-    // El nombre escrito no corresponde a ningún usuario registrado
-    if (!u && !existeNombre && acNormalizar(nombre) !== acNormalizar(PROGRAMADOR.nombre)) {
+    if (!existeNombre && usuariosRegistrados.length > 0) {
         msg.textContent = 'Ese usuario no está registrado. Revisa cómo escribiste tu nombre.';
         return;
     }
 
-    if (u) {
-        usuarioActual = u;
-        sessionStorage.setItem('sesionUsuario', JSON.stringify(u));
+    // La clave se verifica en el Apps Script
+    var btn = document.getElementById('btnIngresar');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Verificando...'; }
+
+    apiCall('login', { nombre: nombre, clave: normClave(clave) }).then(function(res) {
+        if (!res || res.ok !== true || !res.data) throw new Error((res && res.error) || 'No se pudo verificar');
+        usuarioActual = res.data;
+        sessionStorage.setItem('sesionUsuario', JSON.stringify(res.data));
+        document.getElementById('loginClave').value = '';
         abrirSistema();
-    } else {
-        msg.textContent = 'Clave incorrecta';
-    }
+    }).catch(function(err) {
+        msg.textContent = err.message;
+    }).finally(function() {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-sign-in-alt"></i> Ingresar'; }
+    });
+}
+
+// Cuando el servidor rechaza la sesión (venció o es de la versión anterior)
+function sesionVencida(mensaje) {
+    if (!usuarioActual) return;
+    doLogout();
+    var msg = document.getElementById('loginMsg');
+    if (msg) msg.textContent = mensaje || 'Tu sesión venció. Vuelve a ingresar.';
 }
 
 // ===================================================
@@ -1731,12 +1774,7 @@ function doRegistro() {
     if (!nombre || !apellido)    { msg.textContent = 'Ingresa nombre y apellido'; return; }
     if (clave.length !== 4)      { msg.textContent = 'La clave debe ser de 4 dígitos'; return; }
     if (isNaN(clave))            { msg.textContent = 'La clave debe ser numérica'; return; }
-    if (clave === PROGRAMADOR.clave) { msg.textContent = 'Esa clave no está disponible'; return; }
     if (!cargo)                  { msg.textContent = 'Selecciona un cargo'; return; }
-
-    for (var i = 0; i < usuariosRegistrados.length; i++) {
-        if (usuariosRegistrados[i].clave === clave) { msg.textContent = 'Esa clave ya está registrada'; return; }
-    }
 
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Registrando...';
@@ -1752,7 +1790,8 @@ function doRegistro() {
 
     apiCall('saveUsuario', usuario).then(function(res) {
         if (res && res.ok === false) throw new Error(res.error);
-        usuariosRegistrados.push(usuario);
+        usuariosRegistrados.push({ nombre: usuario.nombre, cargo: usuario.cargo });
+        guardarCacheUsuarios(usuariosRegistrados);
         refrescarSelectLogin();
         msg.className   = 'msg-success';
         msg.textContent = '¡Registrado exitosamente! Ya puedes ingresar.';
@@ -1981,7 +2020,7 @@ function abrirSistema() {
     if (rol === 'administrador' || rol === 'programador') {
         renderGMem(); renderGTrans();
     }
-    if (rol === 'programador') renderUsuarios();
+    if (rol === 'programador') cargarUsuariosAdmin();
 
     // Ahora sí: traer memorándums y transportes, en cadena y sin bloquear la pantalla
     cargarDatosSistema();
@@ -1993,8 +2032,7 @@ function abrirSistema() {
 // ===================================================
 // RECUPERACIÓN DE CLAVE
 // ===================================================
-var recupCodigoGenerado = '';
-var recupUsuarioIdx     = -1;
+var recupCorreoActual = '';
 
 function mostrarRecuperacion() {
     document.getElementById('recupCorreo').value         = '';
@@ -2005,22 +2043,8 @@ function mostrarRecuperacion() {
     document.getElementById('recupMsg2').textContent     = '';
     document.getElementById('recupPaso1').style.display  = 'block';
     document.getElementById('recupPaso2').style.display  = 'none';
-    recupCodigoGenerado = '';
-    recupUsuarioIdx     = -1;
+    recupCorreoActual = '';
     document.getElementById('modalRecuperar').classList.add('active');
-
-    // Cargar usuarios si no están disponibles
-    if (!usuariosRegistrados || usuariosRegistrados.length === 0) {
-        var msg = document.getElementById('recupMsg1');
-        msg.style.color = '#7f8c8d';
-        msg.textContent = 'Cargando...';
-        fetch(API_URL + '?data=' + encodeURIComponent(JSON.stringify({ action: 'getUsuarios' })))
-        .then(function(r) { return r.json(); })
-        .then(function(res) {
-            if (res.ok) usuariosRegistrados = res.data;
-            msg.textContent = '';
-        }).catch(function() { msg.textContent = ''; });
-    }
 }
 
 function enviarCodigoRecuperacion() {
@@ -2028,44 +2052,23 @@ function enviarCodigoRecuperacion() {
     var msg    = document.getElementById('recupMsg1');
     if (!correo) { msg.style.color = '#e74c3c'; msg.textContent = 'Ingresa tu correo electrónico'; return; }
 
-    // Verificar que los usuarios estén cargados
-    if (!usuariosRegistrados || usuariosRegistrados.length === 0) {
-        msg.style.color = '#e74c3c';
-        msg.textContent = 'Por favor espera un momento y vuelve a intentarlo.';
-        return;
-    }
-
-    // Buscar usuario por correo (ignorar mayúsculas y espacios)
-    var u = null;
-    for (var i = 0; i < usuariosRegistrados.length; i++) {
-        var correoRegistrado = (usuariosRegistrados[i].correo || '').trim().toLowerCase();
-        if (correoRegistrado === correo) {
-            u = usuariosRegistrados[i];
-            recupUsuarioIdx = i;
-            break;
-        }
-    }
-
-    if (!u) { msg.style.color = '#e74c3c'; msg.textContent = 'No se encontró un usuario con ese correo'; return; }
-
-    // Generar código de 4 dígitos
-    recupCodigoGenerado = String(Math.floor(1000 + Math.random() * 9000));
-
     msg.style.color = '#7f8c8d';
     msg.textContent = 'Enviando código...';
 
-    apiCall('enviarCodigoRecuperacion', { correo: u.correo, nombre: u.nombre, codigo: recupCodigoGenerado })
+    // El servidor busca el correo, genera el código y lo envía
+    apiCall('solicitarRecuperacion', { correo: correo })
     .then(function(res) {
-        if (res && res.ok === false) throw new Error(res.error);
+        if (!res || res.ok !== true) throw new Error((res && res.error) || 'No se pudo enviar');
+        recupCorreoActual = correo;
         msg.style.color   = '#27ae60';
-        msg.textContent   = '✓ Código enviado a ' + u.correo;
+        msg.textContent   = '✓ Código enviado a ' + correo;
         setTimeout(function() {
             document.getElementById('recupPaso1').style.display = 'none';
             document.getElementById('recupPaso2').style.display = 'block';
         }, 1500);
     }).catch(function(err) {
         msg.style.color   = '#e74c3c';
-        msg.textContent   = 'Error al enviar el correo: ' + err.message;
+        msg.textContent   = err.message;
     });
 }
 
@@ -2076,20 +2079,15 @@ function verificarYCambiarClave() {
     var msg       = document.getElementById('recupMsg2');
 
     if (!codigo)    { msg.style.color = '#e74c3c'; msg.textContent = 'Ingresa el código de verificación'; return; }
-    if (codigo !== recupCodigoGenerado) { msg.style.color = '#e74c3c'; msg.textContent = 'Código incorrecto'; return; }
     if (!nueva || nueva.length !== 4 || !/^\d{4}$/.test(nueva)) { msg.style.color = '#e74c3c'; msg.textContent = 'La clave debe ser de 4 dígitos numéricos'; return; }
     if (nueva !== confirmar) { msg.style.color = '#e74c3c'; msg.textContent = 'Las claves no coinciden'; return; }
 
     msg.style.color = '#7f8c8d';
     msg.textContent = 'Actualizando clave...';
 
-    apiCall('cambiarClave', { index: recupUsuarioIdx, nuevaClave: nueva })
+    apiCall('confirmarRecuperacion', { correo: recupCorreoActual, codigo: codigo, nuevaClave: nueva })
     .then(function(res) {
-        if (res && res.ok === false) throw new Error(res.error);
-        // Actualizar en memoria
-        if (usuariosRegistrados[recupUsuarioIdx]) {
-            usuariosRegistrados[recupUsuarioIdx].clave = nueva;
-        }
+        if (!res || res.ok !== true) throw new Error((res && res.error) || 'No se pudo actualizar');
         msg.style.color = '#27ae60';
         msg.textContent = '✓ Clave actualizada correctamente';
         setTimeout(function() {
@@ -2098,7 +2096,7 @@ function verificarYCambiarClave() {
         }, 1800);
     }).catch(function(err) {
         msg.style.color = '#e74c3c';
-        msg.textContent = 'Error: ' + err.message;
+        msg.textContent = err.message;
     });
 }
 
@@ -2824,7 +2822,7 @@ function imprimirMem(idx) {
         .map(function(p) { return '<p style="text-align:justify;margin:0 0 14px 0;">' + p.replace(/\n/g,'<br>') + '</p>'; })
         .join('') || '<p></p>';
 
-    var ventana = window.open('', '_blank', 'width=850,height=750');
+    var ventana = abrirVentanaImpresion('width=850,height=750');
     ventana.document.write(
         '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">' +
         '<title>' + m.referencia + '</title>' +
@@ -3077,7 +3075,7 @@ function imprimirTablaMem() {
         '</tr>';
     }).join('');
 
-    var ventana = window.open('', '_blank', 'width=900,height=700');
+    var ventana = abrirVentanaImpresion('width=900,height=700');
     ventana.document.write(
         '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">' +
         '<title>Memorándums Registrados</title>' +
@@ -4475,7 +4473,7 @@ function imprimirFichaTransporte() {
 
     var estadoColor = t.estado === 'Aprobado' ? '#27ae60' : '#f39c12';
 
-    var ventana = window.open('', '_blank', 'width=850,height=750');
+    var ventana = abrirVentanaImpresion('width=850,height=750');
     ventana.document.write(
         '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">' +
         '<title>Ficha de Transporte — ' + fmtFecha(t.fechaMision) + '</title>' +
@@ -4766,11 +4764,28 @@ function eliminarMemGestion(idx) {
 // ===================================================
 // USUARIOS (PROGRAMADOR)
 // ===================================================
+// Lista completa (con correos, nunca claves) en el mismo orden de la hoja.
+// Solo la entrega el servidor a una sesión de Programador.
+var usuariosAdmin = [];
+
+function cargarUsuariosAdmin() {
+    var tb = document.getElementById('tbodyUsuarios');
+    if (tb) tb.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#7f8c8d;"><i class="fas fa-spinner fa-spin"></i> Cargando usuarios...</td></tr>';
+    apiCall('getUsuariosAdmin').then(function(res) {
+        if (!res || res.ok !== true || !Array.isArray(res.data)) throw new Error((res && res.error) || 'Sin datos');
+        usuariosAdmin = res.data;
+        renderUsuarios();
+    }).catch(function(err) {
+        if (tb) tb.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#e74c3c;">No se pudo cargar: ' + err.message + '</td></tr>';
+    });
+}
+
 function renderUsuarios() {
     var tb  = document.getElementById('tbodyUsuarios');
     var rol = usuarioActual ? usuarioActual.rol : '';
-    if (!usuariosRegistrados.length) { tb.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#7f8c8d;">No hay usuarios registrados</td></tr>'; return; }
-    tb.innerHTML = usuariosRegistrados.map(function(u, i) {
+    if (!usuariosAdmin.length) { tb.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#7f8c8d;">No hay usuarios registrados</td></tr>'; return; }
+    tb.innerHTML = usuariosAdmin.map(function(u, i) {
+        if (!u || !u.nombre) return '';
         // Solo programador puede cambiar roles y eliminar
         var colRol = rol === 'programador'
             ? '<select onchange="cambiarRol(' + i + ', this.value)" style="padding:4px 8px;border:1px solid var(--border);border-radius:4px;font-size:13px;">' +
@@ -4798,7 +4813,7 @@ function renderUsuarios() {
 function cambiarRol(idx, rol) {
     apiCall('updateRolUsuario', { index: idx, rol: rol }).then(function(res) {
         if (res && res.ok === false) throw new Error(res.error);
-        usuariosRegistrados[idx].rol = rol;
+        usuariosAdmin[idx].rol = rol;
         alerta('Rol actualizado: ' + rol, 'success');
     }).catch(function(err) { alerta('Error: ' + err.message, 'error'); });
 }
@@ -4807,9 +4822,9 @@ function eliminarUsuario(idx) {
     if (!confirm('¿Seguro que deseas eliminar este usuario?')) return;
     apiCall('deleteUsuario', { index: idx }).then(function(res) {
         if (res && res.ok === false) throw new Error(res.error);
-        usuariosRegistrados.splice(idx, 1);
-        refrescarSelectLogin();
+        usuariosAdmin.splice(idx, 1);
         renderUsuarios();
+        cargarUsuariosLogin();      // refresca la lista pública del login
         alerta('Usuario eliminado', 'success');
     }).catch(function(err) { alerta('Error: ' + err.message, 'error'); });
 }
@@ -5027,5 +5042,13 @@ function mostrarMensajeExito(titulo, numero) {
 @keyframes girar { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 </style>
 
+<script>
+// Registro del service worker (app instalable). Solo funciona en https o localhost.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', function() {
+        navigator.serviceWorker.register('sw.js').catch(function(e) { console.warn('SW no registrado:', e); });
+    });
+}
+</script>
 </body>
 </html>
