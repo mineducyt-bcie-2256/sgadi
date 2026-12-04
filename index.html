@@ -300,6 +300,11 @@
         .badge { padding: 3px 9px; border-radius: 4px; font-size: 12px; font-weight: 600; }
         .badge-pending  { background: #ffeaa7; color: #856404; }
         .badge-done     { background: #d4edda; color: #155724; }
+        .cas-subtitulo  { margin: 18px 0 10px; font-weight: 600; color: var(--primary); font-size: 14px; }
+        .cas-aviso      { padding: 12px 14px; border-radius: 6px; margin-bottom: 14px; font-size: 13px; background: #fff8e1; border: 1px solid #ffe08a; color: #7a5b00; }
+        .cas-prio       { display: inline-block; padding: 3px 9px; border-radius: 4px; font-size: 12px; font-weight: 600; color: white; }
+        .cas-prio-Crítica { background: #c0392b; } .cas-prio-Alta { background: #e67e22; }
+        .cas-prio-Media   { background: #f1c40f; color: #4a3b00; } .cas-prio-Baja { background: #27ae60; }
 
         /* ===== TABS INTERNOS ===== */
         .inner-tabs { display: flex; gap: 8px; border-bottom: 2px solid var(--border); margin-bottom: 18px; }
@@ -469,6 +474,9 @@
             </div>
             <div class="menu-item" data-roles="programador" onclick="irA('usuarios', this)" style="display:none">
                 <i class="fas fa-users-cog"></i> Usuarios
+            </div>
+            <div class="menu-item" data-roles="programador" onclick="irA('casos', this)" style="display:none">
+                <i class="fas fa-ticket-alt"></i> Gestión de Casos
             </div>
             <div class="menu-item" data-roles="programador,administrador" id="menuSolicitudesElim" onclick="abrirPendientesElim()" style="display:none">
                 <i class="fas fa-trash-alt"></i> Solicitudes Eliminación
@@ -909,6 +917,110 @@
                 </div>
             </div>
 
+            <!-- == GESTIÓN DE CASOS (por ahora solo PROGRAMADOR) == -->
+            <div id="sec-casos" class="section">
+                <div class="section-header">
+                    <h2><i class="fas fa-ticket-alt"></i> Gestión de Casos</h2>
+                    <button class="btn btn-secondary" onclick="casCargar(true)" title="Volver a leer contratos y casos">
+                        <i class="fas fa-sync-alt"></i> Actualizar
+                    </button>
+                </div>
+                <div class="inner-tabs">
+                    <button class="cas-tab-btn inner-tab-btn active" onclick="casTab('casNuevo', this)"><i class="fas fa-plus-circle"></i> Nuevo caso</button>
+                    <button class="cas-tab-btn inner-tab-btn"        onclick="casTab('casLista', this)"><i class="fas fa-list"></i> Casos registrados</button>
+                </div>
+
+                <div id="casNuevo" class="cas-tab" style="display:block;">
+                    <div id="casAviso" class="cas-aviso" style="display:none;"></div>
+                    <div class="form-row">
+                        <div class="form-field">
+                            <label>Registrado por</label>
+                            <input type="text" id="casUsuario" disabled>
+                        </div>
+                        <div class="form-field">
+                            <label>Ticket</label>
+                            <input type="text" id="casTicket" disabled placeholder="Se asigna al guardar">
+                        </div>
+                    </div>
+
+                    <div class="section-title cas-subtitulo"><i class="fas fa-file-contract"></i> Contrato y centro educativo</div>
+                    <div class="form-row">
+                        <div class="form-field">
+                            <label>Contrato</label>
+                            <select id="casContrato" onchange="casElegirContrato()">
+                                <option value="">Cargando contratos...</option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label>Código del centro educativo</label>
+                            <select id="casCodigo" onchange="casElegirCentro()" disabled>
+                                <option value="">— Primero elige el contrato —</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row one">
+                        <div class="form-field">
+                            <label>Centro educativo</label>
+                            <input type="text" id="casCentro" disabled>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-field">
+                            <label>Empresa contratista</label>
+                            <input type="text" id="casContratista" placeholder="Se completa según el contrato" maxlength="300">
+                        </div>
+                        <div class="form-field">
+                            <label>Supervisión</label>
+                            <input type="text" id="casSupervision" placeholder="Se completa según el contrato" maxlength="300">
+                        </div>
+                    </div>
+
+                    <div class="section-title cas-subtitulo"><i class="fas fa-clipboard-list"></i> Datos del caso</div>
+                    <div class="form-row one">
+                        <div class="form-field">
+                            <label>Asunto</label>
+                            <input type="text" id="casAsunto" oninput="setVal('casTicket', '')" placeholder="Describe brevemente el caso" maxlength="300">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-field">
+                            <label>Prioridad</label>
+                            <select id="casPrioridad">
+                                <option value="">— Selecciona —</option>
+                                <option>Crítica</option><option>Alta</option><option>Media</option><option>Baja</option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label>Categoría</label>
+                            <select id="casCategoria">
+                                <option value="">— Selecciona —</option>
+                                <option>Infraestructura</option><option>Administración</option>
+                                <option>Riesgo y seguridad</option><option>Ambiental</option><option>Social</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row one">
+                        <div class="form-field">
+                            <label>Descripción</label>
+                            <textarea id="casDescripcion" placeholder="Detalla qué ocurre, dónde, desde cuándo y qué se necesita..." style="min-height:140px;" maxlength="4000"></textarea>
+                        </div>
+                    </div>
+
+                    <button class="btn btn-primary btn-block" id="btnCasGuardar" onclick="casGuardar()">
+                        <i class="fas fa-paper-plane"></i> Registrar caso y notificar
+                    </button>
+                </div>
+
+                <div id="casLista" class="cas-tab" style="display:none;">
+                    <div class="table-container">
+                        <table>
+                            <thead><tr><th>Ticket</th><th>Fecha</th><th>Contrato</th><th>Centro</th><th>Asunto</th><th>Prioridad</th><th>Categoría</th><th>Estado</th></tr></thead>
+                            <tbody id="tbodyCasos"><tr><td colspan="8" style="text-align:center;color:#888;">Sin datos</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
         </div>
     </div>
 
@@ -1186,6 +1298,22 @@
                 <i class="fas fa-print"></i> Imprimir
             </button>
             <button class="btn btn-secondary" onclick="document.getElementById('modalFichaTransporte').classList.remove('active')">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL CASO REGISTRADO -->
+<div id="modalCasoTicket" class="modal" onclick="if (event.target === this) casCerrarTicket()">
+    <div class="modal-content" style="max-width:440px;text-align:center;">
+        <div style="font-size:46px;color:#2e7d32;margin-bottom:6px;"><i class="fas fa-check-circle"></i></div>
+        <div class="modal-header" style="margin-bottom:8px;">Caso registrado</div>
+        <p style="font-size:14px;color:#555;margin-bottom:10px;">Número de ticket</p>
+        <div id="casModalTicket" style="font-size:clamp(17px,6vw,26px);white-space:nowrap;font-weight:700;letter-spacing:1px;color:var(--primary);background:#f1f5fb;border:2px dashed var(--primary);border-radius:8px;padding:12px 8px;user-select:all;"></div>
+        <p id="casModalDetalle" style="font-size:13px;color:#555;margin-top:12px;"></p>
+        <p id="casModalCorreo" style="font-size:13px;margin-top:6px;"></p>
+        <div class="modal-footer" style="justify-content:center;">
+            <button class="btn btn-secondary" onclick="casCopiarTicket()"><i class="fas fa-copy"></i> Copiar</button>
+            <button class="btn btn-primary" onclick="casCerrarTicket()">Aceptar</button>
         </div>
     </div>
 </div>
@@ -2103,6 +2231,7 @@ function verificarYCambiarClave() {
 function doLogout() {
     usuarioActual = null;
     sessionStorage.removeItem('sesionUsuario');
+    if (typeof casEstado !== 'undefined') casEstado = { cargado: false, cargando: false, contratos: [], casos: [], idSolicitud: null };
     document.getElementById('loginContainer').style.display = 'flex';
     document.getElementById('mainContainer').style.display  = 'none';
     document.getElementById('loginClave').value = '';
@@ -2128,7 +2257,206 @@ function irA(seccion, menuItem) {
     if (seccion === 'trans-consulta') renderTrans();
     if (seccion === 'gestion')        { renderGMem(); renderGMemFosep(); renderGTrans(); }
     if (seccion === 'usuarios')       renderUsuarios();
+    if (seccion === 'casos')          casCargar(false);
     if (seccion === 'memorandum-fosep') refrescarRefFosep();
+}
+
+// ===================================================
+// GESTIÓN DE CASOS (Mi Nueva Escuela) — por ahora solo Programador
+// ===================================================
+var casEstado = { cargado: false, cargando: false, contratos: [], casos: [], idSolicitud: null };
+
+function casEsc(t) {
+    return String(t === null || t === undefined ? '' : t).replace(/[&<>"']/g, function(c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+
+function casTab(id, btn) {
+    document.querySelectorAll('.cas-tab').forEach(function(t) { t.style.display = 'none'; });
+    document.querySelectorAll('.cas-tab-btn').forEach(function(b) { b.classList.remove('active'); });
+    document.getElementById(id).style.display = 'block';
+    if (btn) btn.classList.add('active');
+    if (id === 'casLista') casRenderLista();
+}
+
+function casAviso(texto) {
+    var el = document.getElementById('casAviso');
+    el.style.display = texto ? 'block' : 'none';
+    el.innerHTML = texto || '';
+}
+
+function casCargar(forzar) {
+    setVal('casUsuario', usuarioActual ? usuarioActual.nombre : '');
+    if (casEstado.cargando || (casEstado.cargado && !forzar)) return;
+    casEstado.cargando = true;
+    var sel = document.getElementById('casContrato');
+    sel.innerHTML = '<option value="">Cargando contratos...</option>';
+
+    apiCall('casosContexto', {}).then(function(res) {
+        if (!res || res.ok !== true) throw new Error((res && res.error) || 'No se pudieron leer los contratos');
+        casEstado.contratos = res.data.contratos || [];
+        casEstado.cargado = true;
+        document.getElementById('casTicket').placeholder = res.data.siguiente || 'Se asigna al guardar';
+        casLlenarContratos();
+        return apiCall('casosListar', {});
+    }).then(function(res) {
+        if (res && res.ok === true) { casEstado.casos = res.data || []; casRenderLista(); }
+    }).catch(function(err) {
+        sel.innerHTML = '<option value="">— Sin contratos —</option>';
+        casAviso('<i class="fas fa-exclamation-triangle"></i> ' + casEsc(err.message));
+    }).finally(function() {
+        casEstado.cargando = false;
+    });
+}
+
+function casLlenarContratos() {
+    var sel = document.getElementById('casContrato');
+    var vistos = {}, html = '<option value="">— Selecciona el contrato —</option>';
+    casEstado.contratos.forEach(function(c) {
+        if (vistos[c.contrato]) return;
+        vistos[c.contrato] = true;
+        html += '<option value="' + casEsc(c.contrato) + '">' + casEsc(c.contrato) +
+            (c.contratista ? ' — ' + casEsc(c.contratista) : '') + '</option>';
+    });
+    sel.innerHTML = html;
+    var n = Object.keys(vistos).length;
+    casAviso(n ? '' : '<i class="fas fa-info-circle"></i> No tienes contratos asignados. ' +
+        'Pide que agreguen tu nombre como administrador en la hoja <b>Contratos</b> del libro de casos.');
+    if (n === 1) { sel.selectedIndex = 1; }
+    casElegirContrato();
+}
+
+function casFilasContrato() {
+    var contrato = document.getElementById('casContrato').value;
+    return casEstado.contratos.filter(function(c) { return c.contrato === contrato; });
+}
+
+function casElegirContrato() {
+    var filas = casFilasContrato();
+    var selCod = document.getElementById('casCodigo');
+    if (!filas.length) {
+        selCod.innerHTML = '<option value="">— Primero elige el contrato —</option>';
+        selCod.disabled = true;
+    } else {
+        var html = filas.length > 1 ? '<option value="">— Selecciona el centro —</option>' : '';
+        filas.forEach(function(f) {
+            html += '<option value="' + casEsc(f.codigo) + '">' + casEsc(f.codigo) + ' — ' + casEsc(casNombreCentro(f)) + '</option>';
+        });
+        selCod.innerHTML = html;
+        selCod.disabled = filas.length === 1;
+    }
+    casElegirCentro();
+}
+
+// Nombre del centro: el de la hoja Contratos o, si viene vacío, el de la base CENTROS
+function casNombreCentro(f) {
+    if (f.centro) return f.centro;
+    for (var i = 0; i < CENTROS.length; i++) if (String(CENTROS[i].codigo) === String(f.codigo)) return CENTROS[i].nombre;
+    return '';
+}
+
+function casElegirCentro() {
+    var codigo = document.getElementById('casCodigo').value;
+    var fila = casFilasContrato().filter(function(f) { return f.codigo === codigo; })[0];
+    setVal('casCentro',      fila ? casNombreCentro(fila) : '');
+    setVal('casContratista', fila ? fila.contratista : '');
+    setVal('casSupervision', fila ? fila.supervision : '');
+}
+
+function casNuevoId() {
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+function casGuardar() {
+    var v = function(id) { return document.getElementById(id).value.trim(); };
+    var datos = {
+        contrato:    v('casContrato'),
+        codigo:      v('casCodigo'),
+        centro:      v('casCentro'),
+        contratista: v('casContratista'),
+        supervision: v('casSupervision'),
+        asunto:      v('casAsunto'),
+        prioridad:   v('casPrioridad'),
+        categoria:   v('casCategoria'),
+        descripcion: v('casDescripcion')
+    };
+    if (!datos.contrato)    return alerta('Selecciona el contrato', 'error');
+    if (!datos.codigo)      return alerta('Selecciona el centro educativo', 'error');
+    if (!datos.asunto)      return alerta('Escribe el asunto del caso', 'error');
+    if (!datos.prioridad)   return alerta('Selecciona la prioridad', 'error');
+    if (!datos.categoria)   return alerta('Selecciona la categoría', 'error');
+    if (!datos.descripcion) return alerta('Escribe la descripción del caso', 'error');
+
+    // Mismo id en los reintentos: el servidor no duplica el caso
+    if (!casEstado.idSolicitud) casEstado.idSolicitud = casNuevoId();
+    datos.idSolicitud = casEstado.idSolicitud;
+
+    var btn = document.getElementById('btnCasGuardar');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Registrando...';
+
+    apiCall('casosGuardar', datos).then(function(res) {
+        if (!res || res.ok !== true) throw new Error((res && res.error) || 'No se pudo registrar el caso');
+        var tk = res.data.ticket;
+        casEstado.idSolicitud = null;
+        setVal('casTicket', tk);
+        casMostrarTicket(tk, datos, res.data.correoEnviado !== false);
+        ['casAsunto', 'casPrioridad', 'casCategoria', 'casDescripcion'].forEach(function(id) { setVal(id, ''); });
+        return apiCall('casosListar', {}).then(function(r) {
+            if (r && r.ok === true) { casEstado.casos = r.data || []; casRenderLista(); }
+        });
+    }).catch(function(err) {
+        alerta('Error: ' + casEsc(err.message), 'error');
+    }).finally(function() {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-paper-plane"></i> Registrar caso y notificar';
+    });
+}
+
+function casMostrarTicket(tk, datos, correoOk) {
+    document.getElementById('casModalTicket').textContent = tk;
+    document.getElementById('casModalDetalle').textContent =
+        datos.centro + ' · ' + datos.prioridad + ' · ' + datos.categoria;
+    var c = document.getElementById('casModalCorreo');
+    c.innerHTML = correoOk
+        ? '<i class="fas fa-envelope"></i> Notificación enviada por correo'
+        : '<i class="fas fa-exclamation-triangle"></i> No se pudo enviar el correo de aviso';
+    c.style.color = correoOk ? '#2e7d32' : '#c62828';
+    document.getElementById('modalCasoTicket').classList.add('active');
+}
+
+function casCerrarTicket() {
+    document.getElementById('modalCasoTicket').classList.remove('active');
+}
+
+function casCopiarTicket() {
+    var tk = document.getElementById('casModalTicket').textContent;
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(tk).then(function() { alerta('Ticket copiado', 'success'); });
+    }
+}
+
+function casRenderLista() {
+    var tb = document.getElementById('tbodyCasos');
+    if (!tb) return;
+    if (!casEstado.casos.length) {
+        tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#888;">Aún no hay casos registrados</td></tr>';
+        return;
+    }
+    tb.innerHTML = casEstado.casos.map(function(c) {
+        return '<tr>' +
+            '<td style="font-weight:600;white-space:nowrap;">' + casEsc(c.ticket) + '</td>' +
+            '<td style="white-space:nowrap;">' + casEsc(c.fechaRegistro) + '</td>' +
+            '<td>' + casEsc(c.contrato) + '</td>' +
+            '<td>' + casEsc(c.codigoCentro) + ' — ' + casEsc(c.centroEducativo) + '</td>' +
+            '<td title="' + casEsc(c.descripcion) + '">' + casEsc(c.asunto) + '</td>' +
+            '<td><span class="cas-prio cas-prio-' + casEsc(c.prioridad) + '">' + casEsc(c.prioridad) + '</span></td>' +
+            '<td>' + casEsc(c.categoria) + '</td>' +
+            '<td title="' + casEsc(c.seguimiento) + '">' + casEsc(c.estado || 'Abierto') +
+                (c.responsable ? '<div style="font-size:11px;color:#777;">' + casEsc(c.responsable) + '</div>' : '') + '</td>' +
+            '</tr>';
+    }).join('');
 }
 
 // ===================================================
