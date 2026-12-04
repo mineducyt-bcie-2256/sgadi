@@ -297,6 +297,9 @@
         th { padding: 11px 12px; text-align: left; font-weight: 600; color: var(--primary); border-bottom: 2px solid var(--border); }
         td { padding: 11px 12px; border-bottom: 1px solid var(--border); }
         tbody tr:hover { background: #f9fbfc; }
+        /* Tabla con alto de 5 filas y desplazamiento interno (el alto lo fija ajustarAltoTabla) */
+        .table-container.tabla-scroll { overflow-y: auto; }
+        .tabla-scroll thead th { position: sticky; top: 0; z-index: 2; background: #f0f4f8; }
         .badge { padding: 3px 9px; border-radius: 4px; font-size: 12px; font-weight: 600; }
         .badge-pending  { background: #ffeaa7; color: #856404; }
         .badge-done     { background: #d4edda; color: #155724; }
@@ -894,7 +897,7 @@
                     <div id="paginGMemFosep" style="display:flex;justify-content:center;gap:6px;margin-top:14px;flex-wrap:wrap;"></div>
                 </div>
                 <div id="gTrans" class="inner-tab">
-                    <div class="table-container">
+                    <div class="table-container tabla-scroll" id="contGTrans">
                         <table>
                             <thead id="theadGTrans"><tr><th>Fecha Sol.</th><th>Fecha Misión</th><th>Solicitante</th><th>Misión</th><th>Departamento</th><th>Distrito</th><th>Salida</th><th>Retorno</th><th>Estado</th><th>Acciones</th></tr></thead>
                             <tbody id="tbodyGTrans"></tbody>
@@ -2491,6 +2494,7 @@ function mostrarInnerTab(id, btn) {
     document.querySelectorAll('.inner-tab-btn').forEach(function(b) { b.classList.remove('active'); });
     document.getElementById(id).classList.add('active');
     if (btn) btn.classList.add('active');
+    if (id === 'gTrans') ajustarAltoTabla('contGTrans', 5);   // oculta no se puede medir
 }
 
 // ===================================================
@@ -4461,7 +4465,27 @@ function renderGTrans() {
         '</tr>';
     }).join('');
     renderPaginacion('paginGTrans', todos.length, paginas.gTrans, 'gTrans', 'cambiarPaginaGTrans');
+    ajustarAltoTabla('contGTrans', 5);
 }
+
+// Deja visibles solo `filas` filas; el resto se ve con la barra de desplazamiento interna.
+// Las filas tienen alto variable, por eso se mide la tabla ya dibujada.
+function ajustarAltoTabla(idCont, filas) {
+    var cont = document.getElementById(idCont);
+    if (!cont) return;
+    var tabla = cont.querySelector('table');
+    var trs = tabla ? tabla.tBodies[0].rows : [];
+    if (!cont.offsetParent || trs.length <= filas) {   // oculta o con pocas filas: sin límite
+        cont.style.maxHeight = '';
+        return;
+    }
+    var alto = tabla.tHead ? tabla.tHead.offsetHeight : 0;
+    for (var i = 0; i < filas; i++) alto += trs[i].offsetHeight;
+    cont.style.maxHeight = (alto + 2) + 'px';
+    cont.scrollTop = 0;
+}
+
+window.addEventListener('resize', function() { ajustarAltoTabla('contGTrans', 5); });
 
 // ===== FICHA LECTURA TRANSPORTE =====
 var fichaTransIdx = -1;
