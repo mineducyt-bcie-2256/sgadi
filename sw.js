@@ -2,7 +2,7 @@
 // Solo guarda la "cáscara" de la app (HTML, manifest, iconos) para que abra rápido.
 // Los datos (Google Apps Script) y recursos externos NUNCA se guardan: siempre van a la red.
 // Al publicar una versión nueva, subir el número de VERSION.
-const VERSION = 'gestiones-v5';
+const VERSION = 'gestiones-v6';
 const SHELL = [
   './',
   './index.html',

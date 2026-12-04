@@ -297,6 +297,13 @@
         th { padding: 11px 12px; text-align: left; font-weight: 600; color: var(--primary); border-bottom: 2px solid var(--border); }
         td { padding: 11px 12px; border-bottom: 1px solid var(--border); }
         tbody tr:hover { background: #f9fbfc; }
+        /* Precargar memorándum anterior */
+        .mem-precarga { background: #f0f6fc; border: 1px dashed var(--accent); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+        .mem-precarga label { display: block; font-weight: 600; color: var(--primary); font-size: 13px; margin-bottom: 6px; }
+        .mem-precarga label small { font-weight: 400; color: #7f8c8d; }
+        .mem-precarga-fila { display: flex; gap: 8px; align-items: center; }
+        .mem-precarga-fila select { flex: 1; min-width: 0; padding: 9px 12px; border: 2px solid var(--border); border-radius: 6px; font-size: 13px; font-family: inherit; background: white; }
+        .mem-precarga-nota { display: block; margin-top: 6px; color: #7f8c8d; font-size: 12px; }
         /* Tabla con alto de 5 filas y desplazamiento interno (el alto lo fija ajustarAltoTabla) */
         .table-container.tabla-scroll { overflow-y: auto; }
         .tabla-scroll thead th { position: sticky; top: 0; z-index: 2; background: #f0f4f8; }
@@ -516,6 +523,16 @@
                     </div>
                 </div>
                 <div class="divider"></div>
+                <div class="mem-precarga">
+                    <label for="precarga_mem"><i class="fas fa-copy"></i> Precargar desde un memorándum anterior <small>(opcional)</small></label>
+                    <div class="mem-precarga-fila">
+                        <select id="precarga_mem" onfocus="memLlenarPrecarga('mem')" onchange="memPrecargar('mem')">
+                            <option value="">— Elegir un memorándum para copiar sus datos —</option>
+                        </select>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="memLimpiarForm('mem')" title="Vaciar el formulario"><i class="fas fa-eraser"></i> Limpiar</button>
+                    </div>
+                    <small class="mem-precarga-nota">Copia destinatario, copias (Cc), remitente, asunto y contenido. La referencia y la fecha siguen siendo nuevas.</small>
+                </div>
                 <div class="form-row">
                     <div class="form-field">
                         <label>Para (Destinatario)</label>
@@ -623,6 +640,16 @@
                     </div>
                 </div>
                 <div class="divider"></div>
+                <div class="mem-precarga">
+                    <label for="precarga_fosep"><i class="fas fa-copy"></i> Precargar desde un memorándum anterior <small>(opcional)</small></label>
+                    <div class="mem-precarga-fila">
+                        <select id="precarga_fosep" onfocus="memLlenarPrecarga('fosep')" onchange="memPrecargar('fosep')">
+                            <option value="">— Elegir un memorándum para copiar sus datos —</option>
+                        </select>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="memLimpiarForm('fosep')" title="Vaciar el formulario"><i class="fas fa-eraser"></i> Limpiar</button>
+                    </div>
+                    <small class="mem-precarga-nota">Copia destinatario, copias (Cc), remitente, asunto y contenido. La referencia y la fecha siguen siendo nuevas.</small>
+                </div>
                 <div class="form-row">
                     <div class="form-field">
                         <label>Para (Destinatario)</label>
@@ -3202,6 +3229,97 @@ function imprimirMem(idx) {
     ventana.document.close();
     ventana.focus();
     setTimeout(function() { ventana.print(); }, 600);
+}
+
+// ===== PRECARGAR UN MEMORÁNDUM ANTERIOR =====
+// tipo 'mem' = Memorándum, 'fosep' = Memorándum FOSEP. Copia todo menos referencia y fecha.
+var MEM_PRECARGA = {
+    mem:   { lista: function() { return memorandums; },      p: 'mem',      cc: 'ccContainer',      seccion: 'seccionCc',      boton: 'btnToggleCc',      agregar: function() { agregarCc(); },      limpiar: function() { limpiarCcs(); } },
+    fosep: { lista: function() { return memorandumsFosep; }, p: 'memFosep', cc: 'ccContainerFosep', seccion: 'seccionCcFosep', boton: 'btnToggleCcFosep', agregar: function() { agregarCcFosep(); }, limpiar: function() { limpiarCcsFosep(); } }
+};
+var MEM_CAMPOS = { para: 'Para', cargoDestino: 'CargoDestino', de: 'De', cargoOrigen: 'CargoOrigen', asunto: 'Asunto', contenido: 'Contenido' };
+
+// El usuario ve sus propios memorándums; Administrador y Programador ven todos. Más recientes primero.
+function memPrecargables(tipo) {
+    var rol = usuarioActual ? usuarioActual.rol : '';
+    var yo  = usuarioActual ? usuarioActual.nombre : '';
+    return (MEM_PRECARGA[tipo].lista() || []).map(function(m, i) { return { m: m, i: i }; })
+        .filter(function(x) {
+            if (!x.m || String(x.m.estado || '') === 'Anulado') return false;
+            return rol === 'administrador' || rol === 'programador' || x.m.usuario === yo || x.m.quienElabora === yo;
+        })
+        .reverse();
+}
+
+function memLlenarPrecarga(tipo) {
+    var sel = document.getElementById('precarga_' + tipo);
+    if (!sel) return;
+    var items = memPrecargables(tipo);
+    var esc = function(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
+    var corto = function(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+    sel.innerHTML = '<option value="">' + (items.length
+            ? '— Elegir un memorándum para copiar sus datos —'
+            : '— Aún no tienes memorándums para copiar —') + '</option>' +
+        items.map(function(x) {
+            return '<option value="' + x.i + '">' + esc((x.m.referencia || 'Sin referencia') + ' · ' + corto(x.m.para, 30) + ' · ' + corto(x.m.asunto, 60)) + '</option>';
+        }).join('');
+}
+
+function memFormTieneDatos(tipo) {
+    var p = MEM_PRECARGA[tipo].p;
+    return ['Para', 'CargoDestino', 'CargoOrigen', 'Asunto', 'Contenido'].some(function(c) {
+        var el = document.getElementById(p + c);
+        return el && el.value.trim();
+    });
+}
+
+function memPrecargar(tipo) {
+    var cfg = MEM_PRECARGA[tipo];
+    var sel = document.getElementById('precarga_' + tipo);
+    var m   = sel.value === '' ? null : cfg.lista()[Number(sel.value)];
+    if (!m) return;
+    if (memFormTieneDatos(tipo) && !confirm('Se reemplazará lo que ya escribiste en el formulario. ¿Continuar?')) {
+        sel.value = ''; return;
+    }
+    Object.keys(MEM_CAMPOS).forEach(function(k) {
+        var el = document.getElementById(cfg.p + MEM_CAMPOS[k]);
+        if (el) el.value = m[k] || '';
+    });
+    // Copias (Cc)
+    cfg.limpiar();
+    var ccs = [1, 2, 3].map(function(n) { return { nombre: m['cc' + n + 'Nombre'], cargo: m['cc' + n + 'Cargo'] }; })
+        .filter(function(c) { return c.nombre && String(c.nombre).trim(); });
+    if (ccs.length) {
+        var sec = document.getElementById(cfg.seccion), btn = document.getElementById(cfg.boton);
+        sec.style.display = 'block';
+        if (btn) {
+            btn.innerHTML = tipo === 'mem' ? '<i class="fas fa-times"></i> Quitar Con Copia (Cc)' : '<i class="fas fa-times"></i> Ocultar Con Copia (Cc)';
+            if (tipo === 'mem') { btn.style.background = 'var(--secondary)'; btn.style.color = 'white'; }
+        }
+        ccs.forEach(function(c) {
+            cfg.agregar();
+            var items = document.querySelectorAll('#' + cfg.cc + ' .cc-item');
+            var ult = items[items.length - 1];
+            ult.querySelector('.cc-nombre').value = c.nombre || '';
+            ult.querySelector('.cc-cargo').value  = c.cargo  || '';
+        });
+    }
+    sel.value = '';
+    alerta('Datos copiados de ' + (m.referencia || 'el memorándum') + '. Revisa y ajusta antes de guardar.', 'success');
+    var asunto = document.getElementById(cfg.p + 'Asunto');
+    if (asunto) asunto.focus();
+}
+
+function memLimpiarForm(tipo) {
+    var cfg = MEM_PRECARGA[tipo];
+    if (memFormTieneDatos(tipo) && !confirm('¿Vaciar el formulario?')) return;
+    ['Para', 'CargoDestino', 'CargoOrigen', 'Asunto', 'Contenido'].forEach(function(c) {
+        var el = document.getElementById(cfg.p + c);
+        if (el) el.value = '';
+    });
+    var de = document.getElementById(cfg.p + 'De');
+    if (de) de.value = usuarioActual ? usuarioActual.nombre : '';
+    cfg.limpiar();
 }
 
 function grabarMemo() {
