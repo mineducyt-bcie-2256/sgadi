@@ -4394,11 +4394,10 @@ function renderGTrans() {
 
     var thead = document.getElementById('theadGTrans');
     if (thead) {
-        var thAcc = rol !== 'usuario' ? '<th>Acciones</th>' : '';
-        thead.innerHTML = '<tr><th>Correlativo</th><th>Fecha Sol.</th><th>Fecha Misión</th><th>Solicitante</th><th>Misión</th><th>Departamento</th><th>Distrito</th><th>Salida</th><th>Retorno</th><th>Estado</th>' + thAcc + '</tr>';
+        thead.innerHTML = '<tr><th>Correlativo</th><th>Fecha Misión</th><th>Solicitante</th><th>Departamento</th><th>Distrito</th><th>Salida</th><th>Retorno</th><th>Estado</th><th>Acciones</th></tr>';
     }
 
-    var cols = rol !== 'usuario' ? '11' : '10';
+    var cols = '9';
 
     // Filtrar según rol y orden inverso
     var todos = (rol === 'usuario')
@@ -4433,10 +4432,9 @@ function renderGTrans() {
             : '';
 
         if (rol !== 'usuario') {
-            var keyT = 'trans_' + i;
-            var btnHabilitar = !edicionHabilitada[keyT]
-                ? '<button class="btn btn-sm" style="background:#8e44ad;color:white;margin-right:4px;" onclick="habilitarEdicion(\'trans\',' + i + ')" title="Habilitar edición al usuario"><i class="fas fa-unlock"></i></button>'
-                : '<span style="font-size:11px;color:#27ae60;margin-right:4px;"><i class="fas fa-unlock-alt"></i> Habilitado</span>';
+            var btnHabilitar = anulado ? '' : (!transEdicionAutorizada(t)
+                ? '<button class="btn btn-sm" style="background:#8e44ad;color:white;margin-right:4px;" onclick="autorizarEdicionTrans(' + i + ', true)" title="Autorizar al usuario a editar esta solicitud"><i class="fas fa-unlock"></i></button>'
+                : '<button class="btn btn-sm" style="background:#27ae60;color:white;margin-right:4px;" onclick="autorizarEdicionTrans(' + i + ', false)" title="Edición autorizada. Clic para retirar el permiso"><i class="fas fa-unlock-alt"></i> Habilitado</button>');
             colAcciones = '<td style="white-space:nowrap;">' +
                 btnAnularTrans +
                 btnHabilitar +
@@ -4444,18 +4442,22 @@ function renderGTrans() {
                 '<button class="btn btn-sm btn-danger" onclick="eliminarTransporte(' + i + ')" title="Eliminar"><i class="fas fa-trash"></i></button>' +
               '</td>';
         } else {
-            // Usuario: solo botón anular en sus propios registros
-            colAcciones = (tn.usuario === usuarioActual.nombre || tn.solicitante === usuarioActual.nombre)
-                ? '<td style="white-space:nowrap;">' + btnAnularTrans + '</td>'
+            // Usuario: anular sus registros y editarlos cuando el Administrador o el Programador lo autoriza
+            var esPropioT = (tn.usuario === usuarioActual.nombre || tn.solicitante === usuarioActual.nombre);
+            var btnEditarT = (esPropioT && !anulado)
+                ? (transEdicionAutorizada(t)
+                    ? '<button class="btn btn-sm btn-secondary" onclick="editarTransUsuario(' + i + ')" title="Editar la solicitud"><i class="fas fa-edit"></i> Editar</button>'
+                    : '<button class="btn btn-sm" disabled style="background:#ecf0f1;color:#95a5a6;cursor:not-allowed;" title="Pide al Administrador o al Programador que autorice la edición"><i class="fas fa-lock"></i> Editar</button>')
+                : '';
+            colAcciones = esPropioT
+                ? '<td style="white-space:nowrap;">' + btnAnularTrans + btnEditarT + '</td>'
                 : '<td></td>';
         }
         var trStyle = anulado ? 'style="background:#fdecea;"' : '';
         return '<tr ' + trStyle + '>' +
             '<td><small style="color:' + (anulado?'#c0392b':'#555') + ';">' + (tn.correlativo || '—') + (anulado ? ' <span style="background:#e74c3c;color:white;font-size:10px;padding:1px 5px;border-radius:3px;">ANULADO</span>' : '') + '</small></td>' +
-            '<td>' + fmtFecha(tn.fechaSolicitud) + '</td>' +
             '<td>' + fmtFecha(tn.fechaMision) + '</td>' +
             '<td>' + (tn.solicitante || '') + '</td>' +
-            '<td>' + (tn.tipoMision  || '') + '</td>' +
             '<td>' + pc.depto + '</td>' +
             '<td>' + pc.dist  + '</td>' +
             '<td>' + (tn.horaSalida  || '') + '</td>' +
@@ -4503,6 +4505,8 @@ function abrirFichaTransportePorCorrelativo(correlativo) {
 
 function abrirFichaTransporte(idx) {
     fichaTransIdx = idx;
+    transEdicionModo = false;
+    document.getElementById('fichaModificacionBloque').style.display = 'none';
     var raw = transportes[idx];
     var t   = normalizarTransporte(raw);
     // Asegurar observación desde el objeto raw también
@@ -4629,13 +4633,16 @@ function reenviarSolicitud() {
     t.acompanantes       = acomps;
     t.solicitarMotorista = motorista;
     t.detalles           = detalles;
-    t.estado             = 'Observación Atendida';
+    var editAutorizada   = transEdicionModo;
+    var nuevoEstado      = editAutorizada ? undefined : 'Observación Atendida';
+    if (!editAutorizada) t.estado = nuevoEstado;
 
     mostrarGuardando('Guardando cambios...');
 
     apiCall('actualizarTransporte', {
         index:              fichaTransIdx,
-        estado:             'Observación Atendida',
+        estado:             nuevoEstado,
+        edicionHabilitada:  editAutorizada ? 'No' : undefined,
         fechaMision:        t.fechaMision,
         tipoMision:         t.tipoMision,
         horaSalida:         t.horaSalida,
@@ -4645,8 +4652,9 @@ function reenviarSolicitud() {
         detalles:           JSON.stringify(detalles)
     }).then(function() {
         ocultarGuardando();
+        if (editAutorizada) { t.edicionHabilitada = 'No'; transEdicionModo = false; }
         renderGTrans(); renderTrans();
-        alerta('Solicitud actualizada. Estado: "Observación Atendida"', 'success');
+        alerta(editAutorizada ? 'Solicitud actualizada' : 'Solicitud actualizada. Estado: "Observación Atendida"', 'success');
         document.getElementById('fichaModificacionBloque').style.display = 'none';
         document.getElementById('modalFichaTransporte').classList.remove('active');
     }).catch(function(err) { ocultarGuardando(); alerta('Error: ' + err.message, 'error'); });
@@ -5225,6 +5233,38 @@ function puedeEditar(tipo, idx, fechaRegistro) {
     if (edicionHabilitada[key]) return true;
     // Edición ilimitada para el usuario en sus propios registros
     return true;
+}
+
+// ── Edición de solicitudes de transporte autorizada (queda guardada en la hoja) ──
+var transEdicionModo = false;   // true: el bloque de edición se abrió con el botón Editar autorizado
+
+function transEdicionAutorizada(t) {
+    return String((t && t.edicionHabilitada) || '').trim() === 'Si';
+}
+
+function autorizarEdicionTrans(idx, autorizar) {
+    var t = transportes[idx];
+    if (!t) return;
+    var msg = autorizar
+        ? '¿Autorizar al usuario a editar esta solicitud? Podrá hacerlo una vez; el permiso se cierra al guardar.'
+        : '¿Retirar el permiso de edición de esta solicitud?';
+    if (!confirm(msg)) return;
+    var valor = autorizar ? 'Si' : 'No';
+    apiCall('actualizarTransporte', { index: idx, edicionHabilitada: valor }).then(function(res) {
+        if (res && res.ok === false) throw new Error(res.error || 'No se pudo guardar');
+        t.edicionHabilitada = valor;
+        renderGTrans();
+        alerta(autorizar ? 'Edición autorizada para este registro' : 'Permiso de edición retirado', 'success');
+    }).catch(function(err) { alerta('Error: ' + err.message, 'error'); });
+}
+
+function editarTransUsuario(idx) {
+    if (!transEdicionAutorizada(transportes[idx])) {
+        alerta('La edición de esta solicitud no está autorizada', 'error'); return;
+    }
+    abrirFichaTransporte(idx);
+    transEdicionModo = true;
+    abrirEdicionDesdeObservacion();
 }
 
 function habilitarEdicion(tipo, idx) {
